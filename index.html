@@ -1,0 +1,624 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>視写ワークシート自動作成アプリ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<!-- 美しい教科書体・硬筆フォントの読み込み -->
+<link href="https://fonts.googleapis.com/css2?family=Klee+One:wght@400;600&display=swap" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  :root {
+    --ms-border: #6ab066; /* 原稿用紙の枠線の色（薄い緑） */
+  }
+  body {
+    background-color: #f1f5f9;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    justify-content: center;
+    font-family: 'Inter', sans-serif;
+    min-height: 100vh;
+  }
+  
+  @page {
+    size: A4 portrait; /* A4縦を指定 */
+    margin: 0;
+  }
+  @media print {
+    body {
+      background-color: transparent;
+      padding: 0;
+      -webkit-print-color-adjust: exact; /* iPad等で枠線の色を正確に印刷する */
+      print-color-adjust: exact;
+    }
+    .no-print {
+      display: none !important;
+    }
+    .page-container {
+      box-shadow: none !important;
+      margin: 0 !important;
+      padding: 15mm 20mm !important;
+    }
+    #start-screen {
+      display: none !important;
+    }
+    #worksheet-screen {
+      display: block !important;
+      padding: 0 !important;
+    }
+  }
+  
+  .page-container {
+    width: 210mm;
+    height: 297mm;
+    background: white;
+    box-shadow: 0 10px 25px rgba(0,0,0,0.15);
+    margin: 20px auto;
+    padding: 15mm 20mm; /* A4用紙の余白 */
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+  }
+  
+  .worksheet-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    margin-bottom: 4mm;
+    font-family: sans-serif;
+  }
+  .worksheet-title {
+    font-size: 22px;
+    font-weight: bold;
+    margin: 0;
+    letter-spacing: 2px;
+    color: #1e293b;
+  }
+  .worksheet-meta {
+    font-size: 16px;
+    display: flex;
+    gap: 20px;
+    align-items: flex-end;
+    color: #334155;
+  }
+  .name-input {
+    display: inline-block;
+    width: 160px;
+    border-bottom: 1px solid #333;
+  }
+  
+  .reflection-box {
+    margin-top: 5mm;
+    padding: 3mm 5mm;
+    border: 2px solid #cbd5e1;
+    border-radius: 6px;
+    font-family: sans-serif;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+  }
+  .reflection-items {
+    display: flex;
+    gap: 40px;
+    font-size: 14px;
+    color: #334155;
+    align-items: center;
+  }
+  .checkbox {
+    display: inline-block;
+    width: 14px;
+    height: 14px;
+    border: 1px solid #64748b;
+    margin: 0 6px 0 10px;
+    position: relative;
+    top: 2px;
+    background: white;
+  }
+  
+  .ms-container {
+    display: flex;
+    flex-direction: row-reverse; /* 縦書き（右から左へ） */
+    border: 2px solid var(--ms-border);
+    width: 100%;
+    height: 112mm; /* A4用紙の上下に収まる高さ */
+    background-color: white;
+  }
+  .ms-line {
+    display: flex;
+    flex-direction: column;
+    flex: 1; /* 列均等配置 */
+    border-left: 1px solid var(--ms-border);
+  }
+  .ms-line:last-child {
+    border-left: none;
+  }
+  .ms-cell {
+    flex: 1; /* マス均等配置 */
+    border-bottom: 1px dashed #8ebf88;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: 'Klee One', serif; /* 教科書体 */
+    color: #0f172a;
+    writing-mode: vertical-rl; /* 縦書き */
+    line-height: 1;
+    position: relative;
+  }
+  .ms-cell:last-child {
+    border-bottom: none;
+  }
+  .punctuation-out {
+    position: absolute;
+    top: 100%;
+    right: 0;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  /* ローディングアニメーション用 */
+  .spinner {
+    border: 4px solid rgba(255, 255, 255, 0.3);
+    border-radius: 50%;
+    border-top: 4px solid white;
+    width: 24px;
+    height: 24px;
+    animation: spin 1s linear infinite;
+  }
+  @keyframes spin {
+    0% { transform: rotate(0deg); }
+    100% { transform: rotate(360deg); }
+  }
+</style>
+</head>
+<body>
+
+  <div id="start-screen" class="flex flex-col items-center justify-center w-full min-h-screen p-4">
+    <div class="bg-white rounded-2xl shadow-xl p-8 max-w-md w-full border border-slate-100">
+      <div class="text-center mb-8">
+        <div class="inline-flex items-center justify-center w-16 h-16 bg-blue-100 rounded-full mb-4 text-blue-600">
+          <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"></path><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"></path></svg>
+        </div>
+        <h1 class="text-2xl font-bold text-slate-800">視写ワークシート作成</h1>
+      </div>
+
+      <div class="space-y-6">
+        <!-- 学年選択 -->
+        <div>
+          <label class="block text-sm font-semibold text-slate-700 mb-2">対象学年</label>
+          <select id="grade-select" class="w-full border-slate-300 rounded-lg shadow-sm p-3 border focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-slate-50 outline-none transition">
+            <option value="小学1年生">小学1年生</option>
+            <option value="小学2年生">小学2年生</option>
+            <option value="小学3年生">小学3年生</option>
+            <option value="小学4年生">小学4年生</option>
+            <option value="小学5年生" selected>小学5年生</option>
+            <option value="小学6年生">小学6年生</option>
+          </select>
+        </div>
+
+        <!-- 文字数選択 -->
+        <div>
+          <label class="block text-sm font-semibold text-slate-700 mb-2">文字数</label>
+          <select id="char-count-select" class="w-full border-slate-300 rounded-lg shadow-sm p-3 border focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-slate-50 outline-none transition">
+            <option value="50-100">① 50〜100字（12行×9文字）</option>
+            <option value="100-200">② 100〜200字（17行×12文字）</option>
+            <option value="200-300">③ 200〜300字（21行×15文字）</option>
+            <option value="300-400">④ 300〜400字（25行×16文字）</option>
+            <option value="400-500" selected>⑤ 400〜500字（28行×18文字）</option>
+            <option value="500-600">⑥ 500〜600字（30行×20文字）</option>
+          </select>
+        </div>
+
+        <!-- 作成ボタン -->
+        <button id="generate-btn" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3.5 px-4 rounded-xl transition-all shadow-md hover:shadow-lg flex items-center justify-center gap-2 mt-4">
+          <span>AIでワークシートを作成する</span>
+        </button>
+        
+        <!-- エラーメッセージ表示領域 -->
+        <div id="error-message" class="hidden text-red-500 text-sm text-center bg-red-50 p-3 rounded-lg border border-red-100"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="worksheet-screen" class="hidden w-full py-4 relative">
+    
+    <!-- 印刷・スクショコントロールパネル -->
+    <div id="control-panel" class="fixed top-5 right-5 bg-white p-4 rounded-xl shadow-xl border border-slate-200 no-print flex flex-col gap-3 z-50">
+      <div class="flex justify-between items-center mb-1">
+        <p class="text-sm font-semibold text-slate-700">ワークシート完成</p>
+        <button id="back-btn" class="text-xs text-slate-500 hover:text-blue-600 underline cursor-pointer">作り直す</button>
+      </div>
+      <div class="text-xs text-slate-500 mb-2">
+        <p id="info-grade">対象: -</p>
+        <p id="info-chars">文字数: -</p>
+      </div>
+      
+      <button id="print-btn" class="bg-blue-600 hover:bg-blue-700 text-white font-medium py-2.5 px-4 rounded-lg transition-colors flex items-center justify-center gap-2 shadow-sm">
+        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"></polyline><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg>
+        A4サイズで印刷する
+      </button>
+
+      <button id="screenshot-mode-btn" class="bg-emerald-600 hover:bg-emerald-700 text-white font-medium py-2.5 px-4 rounded-lg transition-colors flex items-center justify-center gap-2 shadow-sm">
+        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path><circle cx="12" cy="13" r="4"></circle></svg>
+        スクショ用 全体表示
+      </button>
+
+      <div id="print-message" class="hidden p-3 bg-blue-50 text-blue-800 text-xs rounded border border-blue-200 shadow-sm leading-relaxed mt-1">
+        <span class="font-bold text-red-600 mb-1 block">※印刷画面が開かない場合</span>
+        上の「スクショ用 全体表示」を押し、画面のスクリーンショットを撮って、写真アプリから印刷してください。
+      </div>
+    </div>
+
+    <!-- A4用紙コンテナ -->
+    <div class="page-container" id="printable-area">
+      
+      <!-- ヘッダー -->
+      <div class="worksheet-header">
+        <h1 class="worksheet-title">視写ワークシート</h1>
+        <div class="worksheet-meta">
+          <span id="worksheet-target-grade">対象：小学-年生</span>
+          <span>名前 <span class="name-input"></span></span>
+        </div>
+      </div>
+      
+      <!-- 上段：お手本 -->
+      <div class="ms-container" id="top-ms"></div>
+      
+      <!-- 下段：書き込み用（句読点のみ） -->
+      <div class="ms-container" id="bottom-ms" style="margin-top: 4mm;"></div>
+
+      <!-- 最下段：ふりかえり -->
+      <div class="reflection-box">
+        <div class="reflection-items">
+          <div>
+            集中できましたか：<span class="checkbox"></span>はい
+          </div>
+          <div>
+            ていねいに書きましたか：<span class="checkbox"></span>はい
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <script>
+    // マス目の設定（文字数に応じて、A4の比率に合うように行数と列数を定義）
+    const gridSettings = {
+      '50-100': { lines: 12, chars: 9, fontSize: '26px' },
+      '100-200': { lines: 17, chars: 12, fontSize: '22px' },
+      '200-300': { lines: 21, chars: 15, fontSize: '18px' },
+      '300-400': { lines: 25, chars: 16, fontSize: '17px' },
+      '400-500': { lines: 28, chars: 18, fontSize: '16px' },
+      '500-600': { lines: 30, chars: 20, fontSize: '15px' }
+    };
+
+    // DOM要素の取得
+    const startScreen = document.getElementById('start-screen');
+    const worksheetScreen = document.getElementById('worksheet-screen');
+    const generateBtn = document.getElementById('generate-btn');
+    const backBtn = document.getElementById('back-btn');
+    const printBtn = document.getElementById('print-btn');
+    const screenshotModeBtn = document.getElementById('screenshot-mode-btn');
+    const errorMsg = document.getElementById('error-message');
+
+    // ワークシート情報表示用のDOM
+    const targetGradeSpan = document.getElementById('worksheet-target-grade');
+    const infoGrade = document.getElementById('info-grade');
+    const infoChars = document.getElementById('info-chars');
+
+    // イベントリスナーの登録
+    generateBtn.addEventListener('click', handleGenerate);
+    backBtn.addEventListener('click', showStartScreen);
+    printBtn.addEventListener('click', handlePrint);
+    screenshotModeBtn.addEventListener('click', enterScreenshotMode);
+
+    async function handleGenerate() {
+      const grade = document.getElementById('grade-select').value;
+      const charRange = document.getElementById('char-count-select').value;
+      const [minChars, maxChars] = charRange.split('-');
+
+      // UIをローディング状態にする
+      setLoadingState(true);
+      errorMsg.classList.add('hidden');
+
+      try {
+        // Gemini APIを使用して文章を生成
+        const generatedText = await fetchGeneratedText(grade, minChars, maxChars);
+        
+        // ワークシートを描画
+        buildWorksheet(generatedText, grade, charRange);
+        
+        // 画面を切り替え
+        showWorksheetScreen();
+      } catch (error) {
+        console.error('Text generation failed:', error);
+        errorMsg.textContent = "文章の作成に失敗しました。時間をおいてもう一度お試しください。";
+        errorMsg.classList.remove('hidden');
+      } finally {
+        setLoadingState(false);
+      }
+    }
+
+    // Gemini APIへのリクエスト関数
+    async function fetchGeneratedText(grade, minChars, maxChars) {
+      const apiKey = ""; // APIキーは空文字でOK（自動付与されます）
+      const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
+      
+      // 学年に応じた漢字の制限指示を生成
+      let kanjiInstruction = "";
+      if (grade === "小学1年生") {
+        kanjiInstruction = "漢字は一切使用せず、すべて「ひらがな」と「カタカナ」のみで記述してください。";
+      } else {
+        const gradeNum = parseInt(grade.replace(/[^0-9]/g, ''));
+        kanjiInstruction = `漢字は必ず「小学${gradeNum - 1}年生までに学習する漢字」のみを使用してください。対象学年（${grade}）以上で習う漢字は、必ず「ひらがな」または「カタカナ」で表記してください。`;
+      }
+
+      const prompt = `あなたは優秀な小学校の先生です。以下の条件で、国語の視写（書き写し）用の文章を1つ作成してください。
+      
+      【条件】
+      - 対象学年: ${grade}
+      - 漢字の使用制限（重要）: ${kanjiInstruction}
+      - 文字数: 必ず ${minChars}字以上、${maxChars}字以下 に収めること
+      - 内容: 指定された学年の児童が興味を持ち、知識や好奇心を刺激されるような説明文や物語（例: 宇宙、生き物、歴史、身近な不思議など）。
+      - 厳守事項（重要）: 学校の教材として使用するため、事実に反する内容、架空のデータ、不確かな情報（捏造・ハルシネーション）は絶対に含めないでください。客観的かつ正確な事実のみに基づいて文章を作成してください。
+      - 注意: タイトルや「〜について」などの前置きは一切不要です。文章の本文のみを出力してください。改行も自然な段落ごとに適宜入れてください。`;
+
+      const payload = {
+        contents: [{ parts: [{ text: prompt }] }],
+      };
+
+      const response = await fetch(apiUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+
+      if (!response.ok) {
+        throw new Error('API request failed');
+      }
+
+      const result = await response.json();
+      if (result.candidates && result.candidates.length > 0) {
+         return result.candidates[0].content.parts[0].text.trim();
+      } else {
+         throw new Error('Unexpected API response structure');
+      }
+    }
+
+    function buildWorksheet(text, grade, charRange) {
+      const config = gridSettings[charRange];
+      
+      // メタ情報を更新
+      targetGradeSpan.textContent = `対象：${grade}`;
+      infoGrade.textContent = `対象: ${grade}`;
+      infoChars.textContent = `文字数設定: ${charRange}字`;
+
+      // 上段と下段を描画
+      renderManuscript('top-ms', text, config, false);
+      renderManuscript('bottom-ms', text, config, true);
+    }
+
+    function renderManuscript(containerId, text, config, isBottom) {
+      const container = document.getElementById(containerId);
+      container.innerHTML = ''; // クリア
+      
+      const { lines, chars: charsPerLine, fontSize } = config;
+      let linesData = [];
+      let currentLine = [];
+      
+      // 余分な空行を排除し、段落ごとに分割
+      const paragraphs = text.split('\n').map(p => p.trim()).filter(p => p.length > 0);
+      for (const p of paragraphs) {
+        let chars = Array.from(p);
+
+        // 段落先頭のスペースを正規化（AIが付けたスペースは一旦消す）
+        while (chars.length > 0 && (chars[0] === '　' || chars[0] === ' ')) {
+            chars.shift();
+        }
+
+        // 段落の先頭は必ず1マス空ける（視写の基本ルール）
+        if (chars.length > 0) {
+            currentLine.push({main: '　', sub: ''});
+        }
+
+        for (let idx = 0; idx < chars.length; idx++) {
+          const char = chars[idx];
+          
+          // 行頭禁則処理：行の先頭に句読点や閉じカッコが来る場合、前の行の最後のマスの枠外に配置
+          if (currentLine.length === 0 && (char === '、' || char === '。' || char === '」' || char === '』')) {
+            if (linesData.length > 0) {
+              const prevLine = linesData[linesData.length - 1];
+              prevLine[charsPerLine - 1].sub = char;
+              continue; // 句読点を前行の枠外に配置したので、次の文字へ
+            }
+          }
+
+          // 行頭禁則処理（空欄）：分かち書きの空欄が行の先頭に来るのを防ぐ
+          if (currentLine.length === 0 && (char === '　' || char === ' ')) {
+            continue; // 空欄をスキップして次の文字を最上段に詰める
+          }
+
+          currentLine.push({main: char, sub: ''});
+          
+          // 1行の文字数に達したら次の行へ
+          if (currentLine.length === charsPerLine) {
+            linesData.push(currentLine);
+            currentLine = [];
+          }
+        }
+        
+        // 段落の最後（改行）の処理。残りのマスを空白で埋める
+        if (currentLine.length > 0) {
+          while (currentLine.length < charsPerLine) {
+            currentLine.push({main: '', sub: ''});
+          }
+          linesData.push(currentLine);
+          currentLine = [];
+        }
+      }
+      
+      // 必要な行数を決定（設定行数か、実際の文章量の多い方）
+      const targetLines = Math.max(lines, linesData.length);
+
+      // 全体の設定行数に足りない場合は空白行を追加
+      while (linesData.length < targetLines) {
+        let emptyLine = [];
+        for(let k=0; k<charsPerLine; k++) emptyLine.push({main:'', sub:''});
+        linesData.push(emptyLine);
+      }
+      
+      // HTML要素を生成してコンテナに追加
+      for (let i = 0; i < targetLines; i++) {
+        const lineDiv = document.createElement('div');
+        lineDiv.className = 'ms-line';
+        
+        for (let j = 0; j < charsPerLine; j++) {
+          const cellDiv = document.createElement('div');
+          cellDiv.className = 'ms-cell';
+          cellDiv.style.fontSize = fontSize; // 文字サイズを動的に設定
+          
+          const cellData = linesData[i][j];
+          let mainChar = cellData.main;
+          let subChar = cellData.sub;
+          
+          // 下段（書き込み用）の場合の処理
+          if (isBottom) {
+            // お手本が空白（スペース）のマスは、背景を灰色にして書かないように誘導する
+            if (mainChar === '　' || mainChar === ' ') {
+              cellDiv.style.backgroundColor = '#e2e8f0';
+            }
+
+            if (mainChar !== '、' && mainChar !== '。' && mainChar !== '」' && mainChar !== '』' && mainChar !== '　' && mainChar !== ' ') {
+              mainChar = '';
+            }
+            if (subChar !== '、' && subChar !== '。' && subChar !== '」' && subChar !== '』' && subChar !== '　' && subChar !== ' ') {
+              subChar = '';
+            }
+          }
+          
+          if (mainChar) {
+            const mainSpan = document.createElement('span');
+            mainSpan.textContent = mainChar;
+            cellDiv.appendChild(mainSpan);
+          }
+          
+          if (subChar) {
+            const subSpan = document.createElement('span');
+            subSpan.className = 'punctuation-out';
+            subSpan.textContent = subChar;
+            cellDiv.appendChild(subSpan);
+          }
+          
+          lineDiv.appendChild(cellDiv);
+        }
+        container.appendChild(lineDiv);
+      }
+    }
+
+    function setLoadingState(isLoading) {
+      if (isLoading) {
+        generateBtn.disabled = true;
+        generateBtn.innerHTML = '<div class="spinner"></div><span class="ml-2">文章を作成中...（数秒かかります）</span>';
+        generateBtn.classList.replace('bg-blue-600', 'bg-blue-400');
+        generateBtn.classList.replace('hover:bg-blue-700', 'hover:bg-blue-400');
+      } else {
+        generateBtn.disabled = false;
+        generateBtn.innerHTML = '<span>AIでワークシートを作成する</span>';
+        generateBtn.classList.replace('bg-blue-400', 'bg-blue-600');
+        generateBtn.classList.replace('hover:bg-blue-400', 'hover:bg-blue-700');
+      }
+    }
+
+    function showWorksheetScreen() {
+      startScreen.classList.add('hidden');
+      worksheetScreen.classList.remove('hidden');
+    }
+
+    function showStartScreen() {
+      worksheetScreen.classList.add('hidden');
+      startScreen.classList.remove('hidden');
+    }
+
+    function handlePrint() {
+      const printMsg = document.getElementById('print-message');
+      printMsg.classList.remove('hidden');
+      
+      // iPad等のiOS端末では、setTimeoutなどの非同期処理内でprint()を呼ぶと
+      // ブロックされてしまうため、クリックイベント内で即座に呼び出します。
+      window.focus();
+      try {
+        window.print();
+      } catch(e) {
+        console.error("Print blocked", e);
+      }
+    }
+
+    // --- スクリーンショットモード関連の処理 ---
+    function enterScreenshotMode() {
+      const controlPanel = document.getElementById('control-panel');
+      const container = document.getElementById('printable-area');
+
+      // 印刷パネルを隠す
+      controlPanel.classList.add('hidden');
+
+      // A4コンテナ本来のサイズを取得
+      container.style.transform = 'none';
+      const naturalHeight = container.offsetHeight;
+      const naturalWidth = container.offsetWidth;
+
+      // 画面サイズ（iPadなどの全画面）に合わせて縮小率を計算
+      const padding = 20;
+      const scaleHeight = (window.innerHeight - padding) / naturalHeight;
+      const scaleWidth = (window.innerWidth - padding) / naturalWidth;
+      const scale = Math.min(scaleHeight, scaleWidth, 1);
+
+      // CSSのtransformで全体を縮小して画面に収める
+      container.style.transform = `scale(${scale})`;
+      container.style.transformOrigin = 'top center';
+      
+      // スクロールバーを消して一番上へ
+      document.body.style.overflow = 'hidden';
+      window.scrollTo(0, 0);
+
+      // 少し遅らせてから、「画面タップで戻る」イベントと案内メッセージを表示
+      setTimeout(() => {
+        document.addEventListener('click', exitScreenshotMode, { once: true });
+        showScreenshotToast();
+      }, 100);
+    }
+
+    function exitScreenshotMode() {
+      const controlPanel = document.getElementById('control-panel');
+      const container = document.getElementById('printable-area');
+
+      // 状態を元に戻す
+      controlPanel.classList.remove('hidden');
+      container.style.transform = 'none';
+      document.body.style.overflow = 'auto';
+      
+      // 案内メッセージを消す
+      const toast = document.getElementById('screenshot-toast');
+      if(toast) toast.remove();
+    }
+
+    function showScreenshotToast() {
+      const toast = document.createElement('div');
+      toast.id = 'screenshot-toast';
+      toast.className = 'fixed top-10 left-1/2 transform -translate-x-1/2 bg-black/75 text-white px-6 py-4 rounded-full text-sm font-bold z-50 pointer-events-none transition-opacity duration-1000 shadow-lg text-center';
+      toast.innerHTML = '📸 スクショを撮影してください<br><span class="text-xs font-normal text-slate-300 mt-1 block">撮影後、画面のどこかをタップすると元のサイズに戻ります</span>';
+      document.body.appendChild(toast);
+      
+      // 3.5秒後にフワッと消す（スクショに写り込まないようにするため）
+      setTimeout(() => {
+        toast.style.opacity = '0';
+      }, 3500);
+    }
+  </script>
+</body>
+</html>
